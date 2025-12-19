@@ -1,16 +1,14 @@
 """
-Conversational Controller Node (Phase C: Thin Preprocessor)
+Conversational Controller Node - Entry Point
 
 Responsibility: Entry point for all user messages. Minimal preprocessing only.
 
-PHASE C TRANSFORMATION:
-This node is now a THIN PREPROCESSOR. It does NOT classify message intent.
+This node:
 - Appends user message to conversation history
 - Handles exit/reset safety commands (deterministic safety)
-- Passes everything else through for LLM processing
+- Passes everything else through to chatbot agent
 
-The LLM (via response_generator) decides what the message means and how to respond.
-Deterministic code only enforces safety and correctness constraints.
+The ChatbotAgent decides what the message means and how to respond.
 """
 
 from typing import Dict, Any
@@ -61,17 +59,16 @@ def chat_controller(state: Dict[str, Any]) -> Dict[str, Any]:
     """
     Thin preprocessing entry point for user messages.
     
-    PHASE C: LLM-DRIVEN CONVERSATION
     This node is deliberately minimal. Its only responsibilities:
     1. Append user message to conversation history
     2. Detect safety commands (exit, reset) for deterministic handling
-    3. Pass through to downstream nodes
+    3. Pass through to chatbot agent
     
-    The LLM (response_generator) is the conversational authority.
+    The ChatbotAgent is the conversational authority.
     This node does NOT:
-    - Classify message intent (LLM does this)
-    - Determine if it's a question vs information (LLM decides)
-    - Pattern match for topic changes (LLM understands context)
+    - Classify message intent (ChatbotAgent does this)
+    - Determine if it's a question vs information (ChatbotAgent decides)
+    - Pattern match for topic changes (ChatbotAgent understands context)
     
     Safety Invariants Preserved:
     - Exit commands terminate cleanly

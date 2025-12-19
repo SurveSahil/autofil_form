@@ -54,15 +54,10 @@ class GlobalState(TypedDict, total=False):
     # - Topic change markers
     current_intent: Optional[str]
     
-    # Phase 4: Intent Routing Metadata
-    # - Routing decision for downstream nodes
-    # - Topic change signals
+    # Phase 4: Intent Routing Metadata (simplified for reference architecture)
     # - Intent history tracking
-    routing_decision: Optional[str]  # "kb_handler", "field_extractor", "topic_reset"
     intent_history: List[Dict[str, Any]]  # Track intent changes over time
     intent_classification: Dict[str, Any]  # Intent classification results
-    topic_change_detected: bool  # Signal for topic reset handling
-    kb_interaction_count: int  # Track KB attempts for escalation logic
     
     # Category 1.3: Canonical Extracted Fields
     # - Structured data extracted from conversation
@@ -84,9 +79,8 @@ class GlobalState(TypedDict, total=False):
     active_form_type: Optional[str]
     
     # Phase 4: Schema Definition Storage
-    # - Loaded schema from schema_manager
     # - Required fields, optional fields, constraints
-    form_schema: Dict[str, Any]  #  schema definition for active form
+    form_schema: Dict[str, Any]  # Schema definition for active form
     
     # Category 1.5: Form Field Values & Protection Metadata
     # - Current form values visible in UI
@@ -153,3 +147,22 @@ class GlobalState(TypedDict, total=False):
     ready_for_submission: bool  # Whether ready to submit
     last_command: Optional[str]  # Last special command (submit, edit, cancel)
     last_user_command: Optional[str]  # Last user command
+    
+    # Category 1.11: Agent Mode Control
+    # - Tracks whether we're in conversation mode (chatbot) vs ticket filing mode (form agent)
+    # - conversation_mode=True: Chatbot agent active, using KB/LLM to help user
+    # - conversation_mode=False: Form agent active, extracting and filling form fields
+    conversation_mode: bool  # True = conversational chatbot, False = ticket filing mode
+    ticket_filing_requested: bool  # User explicitly requested to file a ticket
+    
+    # Category 1.12: Explicit Flow Control (like reference design)
+    # - Track what question was just asked to user
+    # - Track if we're awaiting confirmation
+    # - Makes flow control explicit and deterministic
+    last_question: Optional[str]  # Track what field/question was just asked (e.g., "name", "email", "category", "priority", "description")
+    awaiting_confirmation: bool  # Waiting for user to confirm ticket submission (preview shown)
+    awaiting_ticket_confirmation: bool  # Waiting for user to confirm they want to create a ticket (after KB response)
+    confirmation_action: Optional[str]  # Action from confirmation: "submit", "edit", "cancel"
+    ticket_collection_complete: bool  # Flag when all ticket fields collected
+    current_extra_field_index: Optional[int]  # Which extra field we're currently asking about (for category-specific fields)
+    current_agent: Optional[str]  # "chatbot" or "ticket" - tracks which agent is active

@@ -19,8 +19,10 @@ if sys.platform == 'win32':
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
     sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
 
-from app.graph import graph
+from app.graph import get_graph
 from app.state import GlobalState
+from langgraph.checkpoint.memory import MemorySaver
+import uuid
 
 
 def generate_session_id() -> str:
@@ -44,8 +46,6 @@ def create_initial_state(session_id: str) -> GlobalState:
         "form_schema": it_support_schema,
         "form_data": {},
         "form_values": {},
-        "extracted_fields": {},  # Add extracted_fields
-        "extraction_history": [],  # Add extraction_history
         "is_form_valid": False,
         "validation_errors": {},
         "missing_fields": ["name", "email", "category", "description", "priority"],
@@ -66,6 +66,17 @@ def create_initial_state(session_id: str) -> GlobalState:
         "escalation_confirmed": False,  # NEW: User confirmed escalation needed
         "resolution_confirmed": False,  # NEW: User confirmed KB resolved issue
         "escalation_attempts": 0,  # NEW: Track KB resolution attempts
+        "conversation_mode": True,  # NEW: Start in conversation mode (chatbot agent)
+        "ticket_filing_requested": False,  # NEW: User hasn't requested ticket yet
+        "last_question": None,  # Track what question was just asked
+        "awaiting_confirmation": False,  # Track if waiting for confirmation (preview shown)
+        "awaiting_ticket_confirmation": False,  # Track if waiting for ticket creation confirmation
+        "confirmation_action": None,  # Track confirmation action
+        "ticket_collection_complete": False,  # Flag when all ticket fields collected
+        "current_extra_field_index": 0,  # Which extra field we're currently asking about
+        "current_agent": "chatbot",  # "chatbot" or "ticket" - tracks which agent is active
+        "ticket_preview_shown": False,  # Track if preview was shown
+        "safety_command": "",  # Track safety commands like exit/reset
         "merge_audit": [],
         "validation_summary": {},
         "pending_question": None,
@@ -94,11 +105,34 @@ def invoke_graph(state: GlobalState, user_input: str) -> GlobalState:
     state["last_user_message"] = user_input
     state["user_message"] = user_input
     
-    # Let LangGraph handle everything
-    # Do NOT manually call nodes or modify state
-    updated_state = graph.invoke(state)
+    # Get graph instance (already compiled with MemorySaver)
+    app = get_graph()
     
-    return updated_state
+    # Use thread_id for conversation tracking
+    thread_id = state.get("conversation_id", "default-thread")
+    config = {"configurable": {"thread_id": thread_id}}
+    
+    # Stream graph execution (like reference)
+    final_state = state
+    try:
+        # First turn: include initial state
+        if not state.get("messages"):
+            input_message = state.copy()
+        else:
+            input_message = {"last_user_message": user_input, "user_message": user_input}
+        
+        # Stream through graph
+        for event in app.stream(input_message, config=config):
+            for node_name, state_update in event.items():
+                if state_update:
+                    final_state = {**final_state, **state_update}
+        
+        return final_state
+    except Exception as e:
+        print(f"Error in graph execution: {e}")
+        import traceback
+        traceback.print_exc()
+        return state
 
 
 def print_welcome():
@@ -221,8 +255,21 @@ def run_chat_loop():
             state = invoke_graph(state, user_input)
             
             # Extract and display system response
+            # Check messages for assistant response (like reference)
+            messages = state.get("messages", [])
             response = state.get("assistant_message", "")
-            print_system_response(response, state)
+            
+            # If no assistant_message, check last message
+            if not response and messages:
+                last_msg = messages[-1]
+                if isinstance(last_msg, dict) and last_msg.get("role") == "assistant":
+                    content = last_msg.get("content", "")
+                    # Don't print agent handoff signals
+                    if "HANDOFF_TO_TICKET_AGENT" not in content and "handoff_to_ticket" not in content.lower():
+                        response = content
+            
+            if response:
+                print_system_response(response, state)
             
         except KeyboardInterrupt:
             print("\n\nInterrupted. Type 'exit' to end session or continue chatting.\n")
